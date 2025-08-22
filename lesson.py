@@ -2,6 +2,7 @@
 This holds the data structure and associated functions for lessons within the accessyper app.
 """
 
+import os
 import Levenshtein as lt # [pip install Levenshtein]
 import statistics as stats
 
@@ -96,12 +97,9 @@ class TypingLesson:
         repeated = False
         while not typed_word:
             if word not in self.typed_words:
-                print("The word is not yet in the word list.")
                 print(f"{word}. Spelled {self.spell(word)}.")
                 self.typed_words.append(word)
-                print("Tried to add the word to the typed list.")
             elif  repeated:
-                print("The learner issued the repeat command")
                 print(f"{word}. Spelled {self.spell(word)}.")
             else:
                 print(word)
@@ -129,6 +127,153 @@ class TypingLesson:
         self.give_instructions(f"Congratulations! You finished the lesson with {round(self.check_lesson(), 0)}% accuracy.")
         self.typed_words = []
         self.checked_strings = []
+
+# Helper functions
+
+def load(filename):
+    """Reads a .typer file and returns a list of TypingLesson objects.
+    
+    Args:
+        filename (str): The name of the file to load (without the .typer extension).
+        
+    Returns:
+        list: A list of TypingLesson objects.
+    """
+    filepath = filename + ".typer"
+    if not os.path.exists(filepath):
+        print(f"Error: The file '{filepath}' was not found.")
+        return []
+
+    lessons = []
+    current_lesson_data = {}
+    current_tag = None
+    
+    tag_order = ["@TITLE", "@INSTRUCTIONS", "@SEQUENCES", "@WORDS"]
+    seen_tags = []
+
+    with open(filepath, 'r') as file:
+        lines = file.readlines()
+    
+    # Strip whitespace and filter empty lines
+    lines = [line.strip() for line in lines]
+    lines = [line for line in lines if line] 
+
+    if not lines:
+        return []
+
+    if lines[0].lower() != "@lesson":
+        print(f"Syntax Error in {filepath}: First line must be @lesson.")
+        return []
+
+    for line in lines:
+        line_lower = line.lower()
+        
+        if line_lower == "@lesson":
+            # Check for a complete lesson before starting a new one
+            if current_lesson_data:
+                # Validate that all required tags were seen in order
+                if len(seen_tags) != len(tag_order):
+                    print(f"Syntax Error: Incomplete lesson. Missing tags.")
+                    return []
+                
+                lessons.append(TypingLesson(
+                    current_lesson_data.get('title', ''),
+                    current_lesson_data.get('instructions', ''),
+                    current_lesson_data.get('sequences', []),
+                    current_lesson_data.get('words', [])
+                ))
+            
+            # Reset for the new lesson
+            current_lesson_data = {'title': '', 'instructions': '', 'sequences': [], 'words': []}
+            current_tag = None
+            seen_tags = []
+            continue
+
+        # Check if the line is a valid tag
+        if line_lower in tag_order:
+            # Check for correct tag order
+            tag_name = line_lower.upper()
+            if not current_tag and tag_name != "@TITLE":
+                print(f"Syntax Error: Expected @title tag after @lesson. Found {tag_name}.")
+                return []
+            
+            if current_tag and tag_order.index(tag_name) <= tag_order.index(current_tag):
+                print(f"Syntax Error: Tags out of order. Expected a tag after {current_tag}, but found {tag_name}.")
+                return []
+                
+            current_tag = tag_name
+            seen_tags.append(current_tag)
+            continue
+
+        # If it's not a tag, it must be data
+        if not current_tag:
+            print(f"Syntax Error: Data found without a preceding tag at line: '{line}'.")
+            return []
+
+        # Append data based on the current tag
+        if current_tag == "@TITLE":
+            current_lesson_data['title'] += line.strip() + '\n'
+        elif current_tag == "@INSTRUCTIONS":
+            current_lesson_data['instructions'] += line.strip() + '\n'
+        elif current_tag == "@SEQUENCES":
+            current_lesson_data['sequences'].append(line.strip())
+        elif current_tag == "@WORDS":
+            current_lesson_data['words'].append(line.strip())
+    
+    # After the loop, add the last lesson
+    if current_lesson_data:
+        if len(seen_tags) != len(tag_order):
+            print(f"Syntax Error: Incomplete lesson at the end of the file. Missing tags.")
+            return []
+
+        lessons.append(TypingLesson(
+            current_lesson_data.get('title', ''),
+            current_lesson_data.get('instructions', ''),
+            current_lesson_data.get('sequences', []),
+            current_lesson_data.get('words', [])
+        ))
+        
+    return lessons
+
+def save(lessons, filename):
+    """
+    Saves a list of TypingLesson objects to a .typer file.
+    
+    Args:
+        lessons (list): A list of TypingLesson objects to save.
+        filename (str): The name of the file to save (without the .typer extension).
+    """
+    filepath = filename + ".typer"
+    with open(filepath, 'w') as file:
+        for lesson in lessons:
+            file.write("@lesson\n")
+            
+            # Save title
+            file.write("@title\n")
+            file.write(lesson.title.strip() + "\n")
+            
+            # Save instructions
+            file.write("@instructions\n")
+            file.write(lesson.instructions.strip() + "\n")
+            
+            # Save sequences
+            file.write("@sequences\n")
+            for sequence in lesson.sequences:
+                file.write(sequence.strip() + "\n")
+            
+            # Save words
+            file.write("@words\n")
+            for word in lesson.words:
+                file.write(word.strip() + "\n")
+            
+            file.write("\n") # Add a blank line between lessons for readability
+
+
+
+
+
+
+
 
 if __name__ == "__main__":
     from random import shuffle
